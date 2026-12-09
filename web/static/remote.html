@@ -12,6 +12,7 @@
         <button class="remote-title remote-title-button" type="button" data-action="edit-title-dialog" data-remote-title>红星村老年会门球比赛</button>
         <button class="remote-settings-trigger" type="button" data-action="remote-settings-dialog" aria-label="设置">⚙</button>
       </header>
+      <p class="remote-connection" data-remote-connection role="status">正在连接记分牌…</p>
       <section class="remote-status">
         <button class="remote-status-team red-status-team" data-action="edit-team-dialog" data-team="red">
           <span data-remote-status-red-team>红队</span>
@@ -27,11 +28,11 @@
 
       <section class="remote-board">
         <div class="ball-column">
-          <button class="red-ball" data-action="select" data-ball="1"><span class="ball-number">1</span><span class="ball-score-badge">0</span></button>
-          <button class="red-ball" data-action="select" data-ball="3"><span class="ball-number">3</span><span class="ball-score-badge">0</span></button>
-          <button class="red-ball" data-action="select" data-ball="5"><span class="ball-number">5</span><span class="ball-score-badge">0</span></button>
-          <button class="red-ball" data-action="select" data-ball="7"><span class="ball-number">7</span><span class="ball-score-badge">0</span></button>
-          <button class="red-ball" data-action="select" data-ball="9"><span class="ball-number">9</span><span class="ball-score-badge">0</span></button>
+          <button class="red-ball" data-action="select" disabled data-ball="1"><span class="ball-number">1</span><span class="ball-score-badge">0</span></button>
+          <button class="red-ball" data-action="select" disabled data-ball="3"><span class="ball-number">3</span><span class="ball-score-badge">0</span></button>
+          <button class="red-ball" data-action="select" disabled data-ball="5"><span class="ball-number">5</span><span class="ball-score-badge">0</span></button>
+          <button class="red-ball" data-action="select" disabled data-ball="7"><span class="ball-number">7</span><span class="ball-score-badge">0</span></button>
+          <button class="red-ball" data-action="select" disabled data-ball="9"><span class="ball-number">9</span><span class="ball-score-badge">0</span></button>
         </div>
         <div class="remote-score-panel">
           <div class="remote-total-scoreline" aria-label="比分">
@@ -39,25 +40,27 @@
             <span>:</span>
             <strong class="white-total-mobile" data-remote-white-total>0</strong>
           </div>
-          <button class="timer-action" data-action="toggle_timer">开始</button>
-          <button class="music-action compact" data-action="toggle_music" aria-label="播放音乐" title="播放音乐"><span class="music-note">♪</span></button>
+          <button class="timer-action" data-action="toggle_timer" disabled>开始</button>
+          <button class="music-action compact" data-action="toggle_music" aria-label="播放音乐" title="播放音乐" disabled><span class="music-note">♪</span></button>
         </div>
         <div class="ball-column">
-          <button class="white-ball" data-action="select" data-ball="2"><span class="ball-number">2</span><span class="ball-score-badge">0</span></button>
-          <button class="white-ball" data-action="select" data-ball="4"><span class="ball-number">4</span><span class="ball-score-badge">0</span></button>
-          <button class="white-ball" data-action="select" data-ball="6"><span class="ball-number">6</span><span class="ball-score-badge">0</span></button>
-          <button class="white-ball" data-action="select" data-ball="8"><span class="ball-number">8</span><span class="ball-score-badge">0</span></button>
-          <button class="white-ball" data-action="select" data-ball="10"><span class="ball-number">10</span><span class="ball-score-badge">0</span></button>
+          <button class="white-ball" data-action="select" disabled data-ball="2"><span class="ball-number">2</span><span class="ball-score-badge">0</span></button>
+          <button class="white-ball" data-action="select" disabled data-ball="4"><span class="ball-number">4</span><span class="ball-score-badge">0</span></button>
+          <button class="white-ball" data-action="select" disabled data-ball="6"><span class="ball-number">6</span><span class="ball-score-badge">0</span></button>
+          <button class="white-ball" data-action="select" disabled data-ball="8"><span class="ball-number">8</span><span class="ball-score-badge">0</span></button>
+          <button class="white-ball" data-action="select" disabled data-ball="10"><span class="ball-number">10</span><span class="ball-score-badge">0</span></button>
         </div>
       </section>
 
+      <p class="remote-selection" data-remote-selection>请先点球号</p>
       <section class="remote-actions">
-        <button class="undo-action" data-action="undo">↩️ - 撤销</button>
-        <button class="score-action" data-action="advance">✅ + 得分</button>
-        <button class="swap-team-action" data-action="swap_team_names">🔴⇄⚪ 换队名</button>
-        <button class="countdown-action compact" data-action="ten-second-countdown">⏰ 10秒倒计时</button>
+        <button class="undo-action" data-action="undo" disabled>撤销</button>
+        <button class="score-action" data-action="advance" disabled>得分</button>
+        <p class="remote-feedback" data-remote-feedback role="status"></p>
+        <button class="swap-team-action" data-action="swap_team_names" disabled>🔴⇄⚪ 换队名</button>
+        <button class="countdown-action compact" data-action="ten-second-countdown" disabled>⏰ 10秒倒计时</button>
         <div class="finish-results-row">
-          <button class="danger" data-action="finish-dialog">🏆 结束比赛</button>
+          <button class="danger" data-action="finish-dialog" disabled>🏆 结束比赛</button>
           <a class="results-link" href="/results">📊 成绩</a>
         </div>
       </section>

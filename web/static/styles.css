@@ -1464,6 +1464,62 @@ button {
   }
 }
 
+.remote-connection,
+.remote-selection,
+.remote-feedback {
+  margin: 8px 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  text-align: center;
+  line-height: 1.3;
+  font-weight: 700;
+}
+
+.remote-connection {
+  color: #ffe4a3;
+  background: #38270b;
+  font-size: 18px;
+}
+
+.remote-connection[data-connected="true"],
+.remote-feedback {
+  color: #d2ffdf;
+  background: #123423;
+}
+
+.remote-selection {
+  color: #fff;
+  background: #292929;
+  font-size: clamp(24px, 6vw, 32px);
+}
+
+.remote-feedback {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+
+.remote-feedback:empty {
+  display: none;
+}
+
+.remote-feedback[data-attention="true"] {
+  color: #ffe4a3;
+  background: #38270b;
+}
+
+.remote-actions .undo-action,
+.remote-actions .score-action {
+  font-size: clamp(18px, 4.8vw, 24px);
+  line-height: 1.2;
+  white-space: normal;
+}
+
+.remote-actions button:disabled {
+  opacity: .6;
+}
+
 .remote-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;

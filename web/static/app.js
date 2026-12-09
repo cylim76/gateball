@@ -42,17 +42,18 @@ const api = {
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: "{}",
     }));
   },
-  async state() {
-    const res = await fetch("/api/state", { cache: "no-store" });
+  async state(signal) {
+    const res = await fetch("/api/state", { cache: "no-store", signal });
     return res.json();
   },
-  async action(payload, token = settingsToken) {
+  async action(payload, token = settingsToken, signal) {
     const headers = { "Content-Type": "application/json" };
     if (token) headers.Authorization = `Bearer ${token}`;
     const res = await fetch("/api/action", {
       method: "POST",
       headers,
       body: JSON.stringify(payload),
+      signal,
     });
     return res.json();
   },
@@ -209,6 +210,9 @@ let weatherSearchTimer = null;
 let wakeLockSentinel = null;
 let wakeLockWanted = false;
 let stateEventSource = null;
+let remoteConnected = false;
+let remoteLastSync = 0;
+let remoteActionPending = false;
 let lastHandledRfSignalKey = "";
 let resultsYear = new Date().getFullYear();
 let resultsMonth = new Date().getMonth() + 1;
@@ -432,7 +436,8 @@ function vibrateRemoteTap(event) {
 
 function runKeyboardAction(spec) {
   if (!spec) return;
-  if (remoteFinishPlaybackLocked && document.querySelector("[data-remote]")) return;
+  const isRemote = Boolean(document.querySelector("[data-remote]"));
+  if (isRemote && (remoteFinishPlaybackLocked || !remoteConnected || remoteActionPending)) return;
   if (shouldIgnoreGuardedAction(spec.id)) return;
   if (spec.id === "toggle_timer" && currentState?.timeExpired && !currentState?.running && !currentState?.matchFinished) return;
   if (spec.id === "toggle_timer" && currentState?.matchFinished) return advanceToNextMatchWithTransition();
@@ -443,7 +448,10 @@ function runKeyboardAction(spec) {
     if (document.querySelector("[data-remote-settings-dialog]")) return openRemoteSettingsDialog();
     return openSettingsDialog();
   }
-  if (spec.payload) sendAction(spec.payload, spec.id !== "toggle_music");
+  if (spec.payload) {
+    if (isRemote) sendRemoteAction(spec.payload);
+    else sendAction(spec.payload, spec.id !== "toggle_music");
+  }
 }
 
 function historyTime(entry) {
@@ -1272,7 +1280,8 @@ function stopTenSecondCountdown(shouldNotify = true) {
   if ("speechSynthesis" in window) speechSynthesis.cancel();
   clearCountdownOverlay();
   if (shouldNotify) {
-    sendAction({ action: "cancel_ten_second_countdown" }, false).catch((error) => {
+    const send = document.querySelector("[data-remote]") ? sendRemoteAction : sendAction;
+    send({ action: "cancel_ten_second_countdown" }, false).catch((error) => {
       console.warn("10 second countdown cancel event failed", error);
     });
   }
@@ -1300,7 +1309,8 @@ function startTenSecondCountdown() {
       renderRemote();
     }
   }, 10000);
-  sendAction({ action: "ten_second_countdown" }, false).catch((error) => {
+  const send = document.querySelector("[data-remote]") ? sendRemoteAction : sendAction;
+  send({ action: "ten_second_countdown" }, false).catch((error) => {
     console.warn("10 second countdown event failed", error);
   });
 }
@@ -1532,7 +1542,7 @@ function renderRecentLog(selector = "[data-recent-log]", limit = 3) {
 
 function renderRemote() {
   if (!currentState) return;
-  const remoteLocked = remoteFinishPlaybackLocked;
+  const remoteLocked = remoteFinishPlaybackLocked || !remoteConnected || remoteActionPending;
   const remoteTitle = document.querySelector("[data-remote-title]");
   remoteTitle.textContent = currentState.title;
   remoteTitle.classList.toggle("has-hangul", hasHangul(currentState.title));
@@ -1572,23 +1582,32 @@ function renderRemote() {
   document.querySelector("[data-remote-red-total]").textContent = currentState.redTotal;
   document.querySelector("[data-remote-white-total]").textContent = currentState.whiteTotal;
   document.querySelector(".remote-total-scoreline")?.classList.toggle("red-double-digit", Number(currentState.redTotal) >= 10);
-  const showSelection = shouldShowBallSelection();
+  const selectedBall = remoteConnected && shouldShowBallSelection() ? currentState.selectedBall : null;
+  const selection = document.querySelector("[data-remote-selection]");
+  selection.textContent = selectedBall ? `已选 ${selectedBall} 号球` : (remoteConnected ? "请先点球号" : "正在等记分牌连接");
   document.querySelectorAll("[data-ball]").forEach((button) => {
     const number = Number(button.dataset.ball);
     const ball = currentState.balls.find((item) => item.number === number);
     button.disabled = remoteLocked;
-    button.classList.toggle("active", showSelection && number === currentState.selectedBall);
+    button.classList.toggle("active", number === selectedBall);
+    button.setAttribute("aria-pressed", String(number === selectedBall));
     const badge = button.querySelector(".ball-score-badge");
     if (badge && ball) badge.textContent = String(ball.score);
   });
   document.querySelectorAll("[data-remote] .remote-actions button, [data-remote] .music-action").forEach((button) => {
-    const disabled = remoteLocked || (button.dataset.action === "toggle_music" && !(currentState.musicEnabled && currentState.selectedMusicTrack));
-    button.disabled = disabled;
-    button.classList.toggle("remote-finish-locked", remoteLocked);
+    const action = button.dataset.action;
+    const isScoreAction = action === "advance" || action === "undo";
+    button.disabled = remoteLocked || (isScoreAction && (!selectedBall || currentState.matchFinished))
+      || (action === "toggle_music" && !(currentState.musicEnabled && currentState.selectedMusicTrack));
+    if (isScoreAction) {
+      const label = action === "advance" ? "得分" : "撤销";
+      button.textContent = selectedBall ? `${selectedBall} 号球${label}` : label;
+    }
+    button.classList.toggle("remote-finish-locked", remoteFinishPlaybackLocked);
   });
   document.querySelectorAll("[data-remote] .results-link").forEach((link) => {
-    link.classList.toggle("remote-finish-locked", remoteLocked);
-    link.setAttribute("aria-disabled", remoteLocked ? "true" : "false");
+    link.classList.toggle("remote-finish-locked", remoteFinishPlaybackLocked);
+    link.setAttribute("aria-disabled", String(remoteFinishPlaybackLocked));
   });
   renderRecentLog("[data-remote-recent-log]", 6);
   renderCountdownOverlay();
@@ -1614,20 +1633,9 @@ function isFreshTimerWarning(entry) {
   return historyEntryAgeSeconds(entry) <= 8;
 }
 
-function latestSelectEntry() {
-  return [...(currentState?.history || [])].reverse().find((entry) => entry.action === "select");
-}
-
 function shouldShowBallSelection() {
-  const selectedAt = Number(currentState?.selectedBallAt);
-  if (Number.isFinite(selectedAt)) {
-    const serverTime = Number(currentState?.serverTime);
-    const nowSeconds = Number.isFinite(serverTime) ? serverTime : Date.now() / 1000;
-    return nowSeconds - selectedAt <= 30;
-  }
-  const latest = latestSelectEntry();
-  if (!latest) return false;
-  return latest.ball === currentState?.selectedBall && historyEntryAgeSeconds(latest) <= 30;
+  const selectedAt = currentState?.selectedBallAt;
+  return Number.isFinite(selectedAt) && estimatedServerTime() - selectedAt <= 30;
 }
 
 function clearCountdownOverlay() {
@@ -3784,8 +3792,76 @@ async function refresh() {
   }
 }
 
+function setRemoteConnection(connected) {
+  remoteConnected = connected;
+  const banner = document.querySelector("[data-remote-connection]");
+  banner.dataset.connected = String(connected);
+  const message = connected ? "已连接记分牌" : "连接中断，正在重连…";
+  if (banner.textContent !== message) banner.textContent = message;
+}
+
+function receiveRemoteState(state) {
+  if (!Array.isArray(state?.balls) || !Number.isFinite(state.serverTime)) return;
+  remoteLastSync = Date.now();
+  if (remoteConnected && state.serverTime < currentState?.serverTime) return;
+  setRemoteConnection(true);
+  applyState(state);
+}
+
+function startRemoteStateEvents() {
+  stateEventSource?.close();
+  remoteLastSync = Date.now();
+  const source = new EventSource("/api/events?remote=1");
+  stateEventSource = source;
+  source.onmessage = (event) => {
+    if (stateEventSource !== source || navigator.onLine === false) return;
+    try {
+      receiveRemoteState(JSON.parse(event.data));
+    } catch (error) {
+      console.warn("Remote state update failed", error);
+    }
+  };
+  source.onerror = () => {
+    if (stateEventSource !== source) return;
+    setRemoteConnection(false);
+    renderRemote();
+  };
+}
+
+async function pollRemoteState() {
+  try {
+    const state = await api.state(AbortSignal.timeout(4000));
+    if (navigator.onLine !== false) receiveRemoteState(state);
+  } catch (error) {
+    setRemoteConnection(false);
+    renderRemote();
+  } finally {
+    window.setTimeout(pollRemoteState, 1000);
+  }
+}
+
 function startStateEvents() {
   if (document.querySelector("[data-results]")) return;
+  if (document.querySelector("[data-remote]")) {
+    if (navigator.onLine === false) setRemoteConnection(false);
+    window.addEventListener("offline", () => {
+      setRemoteConnection(false);
+      renderRemote();
+    });
+    if (!("EventSource" in window)) {
+      pollRemoteState();
+      return;
+    }
+    window.addEventListener("online", startRemoteStateEvents);
+    window.setInterval(() => {
+      if (Date.now() - remoteLastSync < 6000 || navigator.onLine === false) return;
+      setRemoteConnection(false);
+      renderRemote();
+      startRemoteStateEvents();
+    }, 1000);
+    startRemoteStateEvents();
+    return;
+  }
   if (!("EventSource" in window)) {
     refresh();
     return;
@@ -3802,13 +3878,15 @@ function startStateEvents() {
 }
 
 async function sendAction(payload, shouldSpeak = true, applyOptions = {}) {
-  const result = await api.action(payload);
+  const result = await api.action(payload, settingsToken, applyOptions.signal);
+  if (applyOptions.signal && typeof result?.message !== "string") throw new Error("未收到操作结果");
   if (result.requiresSettingsLogin) {
     expireSettingsSession();
     openSettingsDialog();
     return result;
   }
-  if (!applyOptions.noApply && result.state) {
+  if (!applyOptions.noApply && result.state
+      && (!applyOptions.signal || result.state.serverTime >= currentState?.serverTime)) {
     applyState(result.state, { speakEvents: false, ...applyOptions });
   }
   if (shouldSpeak) {
@@ -3833,6 +3911,39 @@ async function sendAction(payload, shouldSpeak = true, applyOptions = {}) {
     }
   }
   return result;
+}
+
+function showRemoteFeedback(message, attention = false) {
+  const feedback = document.querySelector("[data-remote-feedback]");
+  feedback.dataset.attention = String(attention);
+  feedback.textContent = message;
+}
+
+async function sendRemoteAction(payload, shouldSpeak = payload.action !== "toggle_music") {
+  if (!remoteConnected || remoteActionPending) return;
+  if (payload.action === "advance" || payload.action === "undo") {
+    if (!shouldShowBallSelection() || currentState.matchFinished) {
+      renderRemote();
+      return;
+    }
+    payload = { ...payload, expectedBall: currentState.selectedBall, expectedMatchId: currentState.matchId };
+  }
+  remoteActionPending = true;
+  showRemoteFeedback("正在处理…");
+  renderRemote();
+  try {
+    const result = await sendAction(payload, shouldSpeak, { signal: AbortSignal.timeout(4000) });
+    const attention = !result.ok || /请先|不能|没有可撤销|已到上限/.test(result.message);
+    showRemoteFeedback(result.message, attention);
+    return result;
+  } catch (error) {
+    setRemoteConnection(false);
+    showRemoteFeedback("未收到操作确认，重连后请核对比分。", true);
+    if (stateEventSource && navigator.onLine !== false) startRemoteStateEvents();
+  } finally {
+    remoteActionPending = false;
+    renderRemote();
+  }
 }
 
 function openFinishDialog() {
@@ -4572,17 +4683,10 @@ document.addEventListener("click", (event) => {
     advanceToNextMatchWithTransition();
     return;
   }
-  if (action === "swap_team_names") {
-    sendAction({ action: "swap_team_names" });
-    return;
-  }
-  if (action === "toggle_music") {
-    sendAction({ action: "toggle_music" }, false);
-    return;
-  }
   const payload = { action };
   if (target.dataset.ball) payload.ball = Number(target.dataset.ball);
-  sendAction(payload);
+  if (document.querySelector("[data-remote]")) sendRemoteAction(payload);
+  else sendAction(payload, action !== "toggle_music");
 });
 
 document.addEventListener("input", (event) => {

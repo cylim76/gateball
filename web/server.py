@@ -1789,6 +1789,13 @@ class Store:
             self.save()
             return {"ok": message == "RF remote deleted", "message": message, "state": self.snapshot()}
 
+        if action in {"advance", "undo"} and "expectedBall" in payload:
+            if (payload.get("expectedMatchId") != self.state["matchId"]
+                    or self.state.get("matchFinished")
+                    or not self.has_fresh_selected_ball()
+                    or payload["expectedBall"] != self.state["selectedBall"]):
+                return {"ok": False, "message": "球号或比赛已变化，请重新选择球号", "state": self.snapshot()}
+
         if action == "select":
             number = int(payload.get("ball", 1))
             if 1 <= number <= 10:
@@ -2838,7 +2845,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Location", location)
             self.end_headers()
         elif path == "/api/events":
-            self.send_events()
+            self.send_events(remote=parse_qs(urlparse(self.path).query).get("remote") == ["1"])
         elif path == "/api/state":
             self.send_json(store.snapshot())
         elif path == "/api/settings/session":
@@ -3040,7 +3047,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             raise
 
-    def send_events(self) -> None:
+    def send_events(self, *, remote: bool = False) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
@@ -3070,7 +3077,7 @@ class Handler(BaseHTTPRequestHandler):
                 snapshot.get("musicDuckingUntil"),
             )
             now = time.time()
-            should_send = event_key != last_key
+            should_send = event_key != last_key or (remote and now - last_heartbeat >= 2)
             should_heartbeat = now - last_heartbeat >= 15
             if should_send:
                 data = json.dumps(snapshot, ensure_ascii=False)
